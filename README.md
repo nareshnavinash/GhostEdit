@@ -189,6 +189,23 @@ Right-click (or click on macOS) the tray icon to access:
 
 ---
 
+### KDE Plasma Wayland
+
+Selected-text correction requires wl-clipboard and ydotool with a running ydotoold service.
+
+On Arch Linux and EndeavourOS:
+
+    sudo pacman -S --needed wl-clipboard ydotool
+    systemctl --user start ydotool.service
+
+The service requires appropriate access to /dev/uinput.
+
+GhostEdit verifies the selection before correction and replacement. Replacement is cancelled if verification fails.
+
+Tested manually with Thunderbird, Kate and Collabora Online.
+
+Undo, current-line correction and ambient keystroke monitoring are not covered by this integration.
+
 ## Configuration
 
 All settings are stored in `~/.ghostedit/config.json` and editable through the Settings window.

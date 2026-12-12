@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { clipboard } from 'electron';
 
 /**
@@ -76,7 +79,68 @@ const POST_PASTE_DELAY = isWindows ? 80 : 50;   // ms after simulating Ctrl+V
  * Simulate Cmd+C (macOS) or Ctrl+C (Windows/Linux) to copy selected text.
  * Returns the copied text.
  */
+async function verifyWaylandSelection(expectedText: string): Promise<void> {
+  const run = promisify(execFile);
+
+  const marker = `GhostEdit-verify-${randomUUID()}`;
+  clipboard.writeText(marker);
+  await delay(150);
+
+  const before = await run(
+    'wl-paste', ['--no-newline'], { timeout: 1000 }
+  );
+
+  if (before.stdout !== marker) {
+    throw new Error('Wayland clipboard verification failed.');
+  }
+
+  // Verify the selection in the currently focused application.
+  await run('ydotool', [
+    'key', '29:1', '46:1', '46:0', '29:0'
+  ], { timeout: 2000 });
+
+  let selectedText = '';
+  for (let i = 0; i < 10; i++) {
+    await delay(100);
+    const result = await run(
+      'wl-paste', ['--no-newline'], { timeout: 1000 }
+    );
+    selectedText = result.stdout;
+    if (selectedText === expectedText) break;
+  }
+
+  if (selectedText !== expectedText) {
+    throw new Error(
+      'The original text is no longer selected. Replacement cancelled.'
+    );
+  }
+
+}
+
 export async function captureSelectedText(): Promise<string> {
+  if (
+    process.platform === 'linux' &&
+    process.env.XDG_SESSION_TYPE === 'wayland'
+  ) {
+    const { stdout } = await promisify(execFile)(
+      'wl-paste',
+      ['--primary', '--no-newline'],
+      { timeout: 2000 }
+    );
+
+    if (!stdout.trim()) {
+      throw new Error('No Wayland selection captured.');
+    }
+
+    const snap = snapshot();
+    try {
+      await verifyWaylandSelection(stdout);
+      return stdout;
+    } finally {
+      restore(snap);
+    }
+  }
+
   const { keyboard, Key } = getNut();
 
   // Clear clipboard first to detect if copy actually worked
@@ -124,6 +188,25 @@ export async function pasteText(text: string): Promise<void> {
  * moved during correction.
  */
 export async function replaceSelectedText(expectedText: string, replacement: string): Promise<void> {
+  if (
+    process.platform === 'linux' &&
+    process.env.XDG_SESSION_TYPE === 'wayland'
+  ) {
+    const run = promisify(execFile);
+    await verifyWaylandSelection(expectedText);
+
+    // Paste directly over the verified selection.
+    clipboard.writeText(replacement);
+    await delay(150);
+
+    await run('ydotool', [
+      'key', '29:1', '47:1', '47:0', '29:0'
+    ], { timeout: 2000 });
+
+    await delay(500);
+    return;
+  }
+
   const { keyboard, Key } = getNut();
   const modifier = process.platform === 'darwin' ? Key.LeftSuper : Key.LeftControl;
 

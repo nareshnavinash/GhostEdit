@@ -392,14 +392,22 @@ async function performCorrection(providerOverride?: ProviderName, modelOverride?
   let ownerWindow: NutWindowHandle = null;
 
   try {
+    const isWayland =
+      process.platform === 'linux' &&
+      process.env.XDG_SESSION_TYPE === 'wayland';
+
+    if (isWayland) {
+      selectedText = await clipboardManager.captureSelectedText();
+    }
+
     ownerWindow = await ownerWindowPromise;
     showHUD('Working...');
 
-    // 1. Save clipboard
     snap = clipboardManager.snapshot();
 
-    // 2. Capture selected text
-    selectedText = await clipboardManager.captureSelectedText();
+    if (!isWayland) {
+      selectedText = await clipboardManager.captureSelectedText();
+    }
 
     // 3. Build prompt (with per-app tone override)
     let systemPrompt = configManager.loadSystemPrompt();
@@ -498,7 +506,7 @@ async function performCorrection(providerOverride?: ProviderName, modelOverride?
         if (config.clipboardOnlyMode) {
           clipboardManager.writeToClipboard(correctedText);
         } else {
-          await restoreWindowFocus(ownerWindow);
+          if (!isWayland) await restoreWindowFocus(ownerWindow);
           await new Promise((r) => setTimeout(r, 150));
           await clipboardManager.replaceSelectedText(selectedText, correctedText);
         }
