@@ -420,7 +420,7 @@ async function performCorrection(providerOverride?: ProviderName, modelOverride?
 
     // 4b. Dictionary pre-pass (fix obvious spelling/grammar before model)
     const placeholderRanges = getPlaceholderRanges(protection.protectedText, protection.tokens);
-    const prePassResult = await dictionaryPrePass(protection.protectedText, placeholderRanges);
+    const prePassResult = await dictionaryPrePass(protection.protectedText, placeholderRanges, config.language);
     const prePassText = prePassResult.text;
 
     // 5. Check correction cache (using pre-passed text)
@@ -454,7 +454,7 @@ async function performCorrection(providerOverride?: ProviderName, modelOverride?
 
       const polishRanges = protection.hasProtectedTokens
         ? getOriginalTokenRanges(correctedText, protection.tokens) : [];
-      const polished = await dictionaryPolish(correctedText, polishRanges);
+      const polished = await dictionaryPolish(correctedText, polishRanges, config.language);
       correctedText = polished.text;
     }
 
@@ -706,7 +706,7 @@ async function correctCurrentLine(): Promise<void> {
 
     const protection = protectTokens(lineText);
     const placeholderRanges = getPlaceholderRanges(protection.protectedText, protection.tokens);
-    const prePassResult = await dictionaryPrePass(protection.protectedText, placeholderRanges);
+    const prePassResult = await dictionaryPrePass(protection.protectedText, placeholderRanges, config.language);
     const prePassText = prePassResult.text;
 
     const result = await correctText(systemPrompt, prePassText, config);
@@ -724,7 +724,7 @@ async function correctCurrentLine(): Promise<void> {
 
     const polishRanges = protection.hasProtectedTokens
       ? getOriginalTokenRanges(correctedText, protection.tokens) : [];
-    const polished = await dictionaryPolish(correctedText, polishRanges);
+    const polished = await dictionaryPolish(correctedText, polishRanges, config.language);
     correctedText = polished.text;
     correctedText = stripLeakedPlaceholders(correctedText);
 

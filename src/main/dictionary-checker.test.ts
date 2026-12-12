@@ -4,11 +4,13 @@ import type { SpellCheckIssue } from '../shared/types';
 // ── Mocks ──
 
 const mockLint = vi.fn();
+const mockLikelyEnglish = vi.fn();
 const mockSetup = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('harper.js', () => ({
   LocalLinter: vi.fn().mockImplementation(function (this: any) {
     this.lint = mockLint;
+      this.isLikelyEnglish = mockLikelyEnglish;
     this.setup = mockSetup;
   }),
   binary: 'mock-binary',
@@ -43,6 +45,7 @@ async function freshModule() {
   vi.doMock('harper.js', () => ({
     LocalLinter: vi.fn().mockImplementation(function (this: any) {
       this.lint = mockLint;
+      this.isLikelyEnglish = mockLikelyEnglish;
       this.setup = mockSetup;
     }),
     binary: 'mock-binary',
@@ -88,6 +91,7 @@ function makeLint(opts: {
 beforeEach(() => {
   vi.clearAllMocks();
   mockLint.mockReset();
+  mockLikelyEnglish.mockReset().mockResolvedValue(true);
   mockCorrect.mockImplementation(() => true);
   mockSuggest.mockImplementation(() => []);
   mockAdd.mockReset();
@@ -678,6 +682,7 @@ describe('initialization', () => {
     vi.doMock('harper.js', () => ({
       LocalLinter: vi.fn().mockImplementation(function (this: any) {
         this.lint = mockLint;
+      this.isLikelyEnglish = mockLikelyEnglish;
         this.setup = mockSetup;
       }),
       binary: 'mock-binary',
@@ -1052,5 +1057,84 @@ describe('getCompoundIdentifierRanges', () => {
     const { getCompoundIdentifierRanges } = await freshModule();
     const ranges = getCompoundIdentifierRanges('hello world');
     expect(ranges).toHaveLength(0);
+  });
+});
+
+
+describe('language-aware dictionary correction', () => {
+  it.each(['de', 'fr'])(
+    'skips English dictionaries for explicit language %s',
+    async (language) => {
+      const mod = await freshModule();
+      const text = 'Hallo Welt';
+
+      expect(await mod.dictionaryPrePass(text, [], language))
+        .toEqual({ text, issuesFixed: 0, passes: 0 });
+
+      expect(await mod.dictionaryPolish(text, [], language))
+        .toEqual({ text, issuesFixed: 0, passes: 0 });
+
+      expect(mockLint).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves non-English text in auto mode', async () => {
+    const mod = await freshModule();
+    mockLikelyEnglish.mockResolvedValue(false);
+    const text = 'Das ist ein schöne Haus.';
+
+    expect(await mod.dictionaryPrePass(text, [], 'auto'))
+      .toEqual({ text, issuesFixed: 0, passes: 0 });
+
+    expect(await mod.dictionaryPolish(text, [], 'auto'))
+      .toEqual({ text, issuesFixed: 0, passes: 0 });
+
+    expect(mockLint).not.toHaveBeenCalled();
+  });
+
+  it('retains dictionary corrections for English in auto mode', async () => {
+    const mod = await freshModule();
+    mockLikelyEnglish.mockResolvedValue(true);
+
+    mockLint.mockResolvedValue([
+      makeLint({
+        start: 0,
+        end: 3,
+        suggestions: [{ kind: 0, text: 'the' }],
+      }),
+    ]);
+
+    const result = await mod.dictionaryPrePass('teh world', [], 'auto');
+
+    expect(result.text).toBe('the world');
+    expect(mockLikelyEnglish).toHaveBeenCalledWith('teh world');
+  });
+
+  it('retains dictionary corrections for explicit English', async () => {
+    const mod = await freshModule();
+
+    mockLint.mockResolvedValue([
+      makeLint({
+        start: 0,
+        end: 3,
+        suggestions: [{ kind: 0, text: 'the' }],
+      }),
+    ]);
+
+    const result = await mod.dictionaryPrePass('teh world', [], 'en');
+
+    expect(result.text).toBe('the world');
+  });
+
+  it('preserves text when language detection fails', async () => {
+    const mod = await freshModule();
+    mockLikelyEnglish.mockRejectedValue(new Error('Detection failed'));
+
+    const text = 'Beispieltext';
+
+    expect(await mod.dictionaryPrePass(text, [], 'auto'))
+      .toEqual({ text, issuesFixed: 0, passes: 0 });
+
+    expect(mockLint).not.toHaveBeenCalled();
   });
 });
