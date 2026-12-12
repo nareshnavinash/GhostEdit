@@ -448,8 +448,27 @@ export function applyFixes(
 async function runIterativeFixes(
   text: string,
   protectedRanges: Array<{ start: number; end: number }>,
+  language = 'en',
 ): Promise<DictionaryPrePassResult> {
+  // Both bundled dictionary engines are English-only.
+  const unchanged = { text, issuesFixed: 0, passes: 0 };
+
+  if (language !== 'en' && language !== 'auto') {
+    return unchanged;
+  }
+
   await ensureDictionaryCheckersLoaded(); // Lazy init on first use
+
+  if (language === 'auto') {
+    try {
+      const linter = await harperLinterPromise;
+      if (!linter || !await linter.isLikelyEnglish(text)) {
+        return unchanged;
+      }
+    } catch {
+      return unchanged;
+    }
+  }
 
   // Graceful degradation: if neither checker loaded, return text unchanged
   const harperLinter = harperLinterPromise ? await harperLinterPromise.catch(() => null) : null;
@@ -505,8 +524,9 @@ async function runIterativeFixes(
 export async function dictionaryPrePass(
   text: string,
   protectedRanges: Array<{ start: number; end: number }>,
+  language = 'en',
 ): Promise<DictionaryPrePassResult> {
-  return runIterativeFixes(text, protectedRanges);
+  return runIterativeFixes(text, protectedRanges, language);
 }
 
 /**
@@ -538,6 +558,7 @@ export async function checkTextForIssues(text: string): Promise<SpellCheckIssue[
 export async function dictionaryPolish(
   text: string,
   protectedRanges: Array<{ start: number; end: number }>,
+  language = 'en',
 ): Promise<DictionaryPrePassResult> {
-  return runIterativeFixes(text, protectedRanges);
+  return runIterativeFixes(text, protectedRanges, language);
 }
